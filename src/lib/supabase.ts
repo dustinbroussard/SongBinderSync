@@ -1242,7 +1242,11 @@ export async function replaceSetlistSongsInSupabase(
   if (!cleanSetlistId) throw new Error('Setlist id is missing.');
   if (!cleanUserId) throw new Error('User id is required for setlist song sync.');
 
-  const orderedSongIds = Array.isArray(remoteSongIds) ? remoteSongIds.filter(Boolean) : [];
+  // A song can appear only once in a setlist. Normalize at the boundary so
+  // repeated local IDs cannot violate database uniqueness or create endless retries.
+  const orderedSongIds = Array.isArray(remoteSongIds)
+    ? Array.from(new Set(remoteSongIds.map((id) => String(id || '').trim()).filter(Boolean)))
+    : [];
   const expectedVer = Number(expectedServerVersion);
 
   const handleConflictFetch = async (notFoundMessage: string): Promise<ReplaceSetlistSongsResult> => {
@@ -1270,7 +1274,7 @@ export async function replaceSetlistSongsInSupabase(
   try {
     const res = await (supabaseClient as any).rpc('replace_setlist_songs', {
       p_setlist_id: cleanSetlistId,
-      p_song_ids: orderedSongIds.map(String),
+      p_song_ids: orderedSongIds,
       p_expected_server_version: expectedVer,
     });
     rpcData = res?.data;
