@@ -72,6 +72,8 @@ class SyncEngine {
   private snapshot: SyncStateSnapshot = { ...DEFAULT_SNAPSHOT };
   private listeners = new Set<() => void>();
   private inFlightPromise: Promise<SyncStateSnapshot> | null = null;
+  private syncAgainRequested = false;
+  private syncAgainReason = 'follow_up';
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private lastVisibilitySyncAt = 0;
   private currentUserId: string | null = null;
@@ -479,6 +481,10 @@ class SyncEngine {
    */
   async syncNow(reason: string = 'manual', options?: { forceFullPull?: boolean }): Promise<SyncStateSnapshot> {
     if (this.inFlightPromise) {
+      // A debounce, realtime, or manual trigger can arrive after this run snapshots
+      // its outbox. Remember it so work created during this pass is flushed afterward.
+      this.syncAgainRequested = true;
+      this.syncAgainReason = reason;
       return this.inFlightPromise;
     }
 
@@ -2504,21 +2510,23 @@ class SyncEngine {
 
     const runWithLock = async (): Promise<SyncStateSnapshot> => {
       if (typeof navigator !== 'undefined' && 'locks' in navigator && navigator.locks) {
-        let result: SyncStateSnapshot | null = null;
-        await navigator.locks.request('songbinder_sync_lock', { ifAvailable: true }, async (lock) => {
-          if (!lock) {
-            result = this.snapshot;
-            return;
-          }
-          result = await execute();
-        });
-        return result ?? this.snapshot;
+        // Queue behind a sync in another tab rather than silently skipping this run.
+        return navigator.locks.request('songbinder_sync_lock', { mode: 'exclusive' }, execute);
       }
       return execute();
     };
 
     this.inFlightPromise = runWithLock().finally(() => {
       this.inFlightPromise = null;
+      if (this.syncAgainRequested && this.currentUserId) {
+        const followUpReason = this.syncAgainReason;
+        this.syncAgainRequested = false;
+        this.syncAgainReason = 'follow_up';
+        this.scheduleSync(followUpReason, 150);
+      } else {
+        this.syncAgainRequested = false;
+        this.syncAgainReason = 'follow_up';
+      }
     });
 
     return this.inFlightPromise;
