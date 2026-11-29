@@ -31,5 +31,8 @@ jobs:
       - name: Type check (TypeScript)
         run: npm run typecheck
 
+      - name: Sync invariant tests
+        run: npm test
+
       - name: Build application
         run: npm run build
