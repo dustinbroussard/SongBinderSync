@@ -2188,8 +2188,6 @@ class SyncEngine {
                 }
               }
             }
-            const existingLocalSongIds = new Set(allSongs.map((s) => s.id));
-
             const resolveSetlistConflictFromRemoteRow = async (setlist: Setlist, remoteRow: any) => {
               const remoteVersion = Number(remoteRow?.server_version || 0);
               const remoteUpdatedAt = remoteRow?.updated_at
