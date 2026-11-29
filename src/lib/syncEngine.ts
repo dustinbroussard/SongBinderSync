@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import type { Setlist, Song, SyncStateSnapshot, SyncStatus } from '../types';
 import { db, notifyLocalMutation, onLocalMutation, type SyncOutboxItem, type Tombstone } from './db';
+import { findUnresolvedSetlistSongIds } from './syncInvariants';
 import {
   fetchSetlistsForUser,
   fetchSongsByIdsForUser,
@@ -2187,8 +2188,6 @@ class SyncEngine {
                 }
               }
             }
-            const existingLocalSongIds = new Set(allSongs.map((s) => s.id));
-
             const resolveSetlistConflictFromRemoteRow = async (setlist: Setlist, remoteRow: any) => {
               const remoteVersion = Number(remoteRow?.server_version || 0);
               const remoteUpdatedAt = remoteRow?.updated_at
@@ -2333,12 +2332,16 @@ class SyncEngine {
 
             for (const setlist of targetSetlists) {
               try {
-              const unresolvedLocalSongIds = (setlist.songIds || []).filter(
-                (sid) => existingLocalSongIds.has(sid) && !songRemoteIdByLegacy.has(sid)
+              // Never replace a setlist with a partial relationship list. This includes
+              // dangling IDs that are absent locally as well as local songs whose upload
+              // failed or has not yet been confirmed active in the cloud.
+              const unresolvedSongIds = findUnresolvedSetlistSongIds(
+                setlist.songIds || [],
+                songRemoteIdByLegacy
               );
-              if (unresolvedLocalSongIds.length > 0) {
+              if (unresolvedSongIds.length > 0) {
                 uploadErrors.push(
-                  `Setlist "${setlist.name || setlist.id}" skipped because referenced song(s) could not be confirmed in the cloud.`
+                  `Setlist "${setlist.name || setlist.id}" skipped because ${unresolvedSongIds.length} referenced song(s) could not be confirmed in the cloud. No setlist relationships were overwritten.`
                 );
                 continue;
               }
