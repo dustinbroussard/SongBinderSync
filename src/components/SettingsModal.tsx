@@ -43,11 +43,43 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
     { id: "old-gold", color: "#D3BC8D" },
   ];
 
-  const parseDate = (val: any) => {
-    if (!val) return Date.now();
-    if (typeof val === 'number') return val;
-    const ms = new Date(val).getTime();
-    return Number.isFinite(ms) ? ms : Date.now();
+  const parseDate = (value: any, fallback = Date.now()): number => {
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string' && value.trim()) {
+      const timestamp = new Date(value).getTime();
+      if (Number.isFinite(timestamp)) return timestamp;
+    }
+    return fallback;
+  };
+
+  const parseBackup = (parsed: any): { songs: Song[]; setlists: Setlist[] } => {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Backup must contain a JSON object.');
+    const rawSongs = parsed.songs ?? parsed.data?.songs ?? parsed.library?.songs ?? [];
+    const rawSetlists = parsed.setlists ?? parsed.data?.setlists ?? parsed.library?.setlists ?? [];
+    if (!Array.isArray(rawSongs) || !Array.isArray(rawSetlists)) throw new Error('Backup songs and setlists must be arrays.');
+    if (!rawSongs.length && !rawSetlists.length) throw new Error('This file contains no songs or setlists.');
+    const songs: Song[] = rawSongs.map((raw: any, index: number) => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`Song record ${index + 1} is invalid.`);
+      const createdAt = parseDate(raw.createdAt ?? raw.created_at);
+      return { ...raw, id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : uuidv4(),
+        title: String(raw.title ?? raw.name ?? 'Untitled Song'), lyrics: typeof raw.lyrics === 'string' ? raw.lyrics : '',
+        createdAt, updatedAt: parseDate(raw.updatedAt ?? raw.updated_at ?? raw.lastEditedAt ?? raw.last_edited_at, createdAt),
+        bpm: typeof raw.bpm === 'number' && Number.isFinite(raw.bpm) ? raw.bpm : undefined,
+        metadata: raw.metadata && typeof raw.metadata === 'object' && !Array.isArray(raw.metadata) ? raw.metadata : {},
+        dirty: undefined, remoteId: undefined, baseVersion: undefined, serverUpdatedAt: undefined } as Song;
+    });
+    const setlists: Setlist[] = rawSetlists.map((raw: any, index: number) => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`Setlist record ${index + 1} is invalid.`);
+      const references = raw.songIds ?? raw.song_ids ?? raw.songs ?? [];
+      if (!Array.isArray(references)) throw new Error(`Setlist record ${index + 1} has invalid song references.`);
+      return { id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : uuidv4(),
+        name: String(raw.name ?? raw.title ?? 'Untitled Setlist'),
+        songIds: references.filter((id: any) => typeof id === 'string' && id.trim()).map((id: string) => id.trim()),
+        createdAt: parseDate(raw.createdAt ?? raw.created_at),
+        updatedAt: parseDate(raw.updatedAt ?? raw.updated_at ?? raw.lastEditedAt ?? raw.last_edited_at),
+        dirty: undefined, remoteId: undefined, baseVersion: undefined, serverUpdatedAt: undefined } as Setlist;
+    });
+    return { songs, setlists };
   };
 
   const handleExport = async () => {
@@ -133,49 +165,21 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
   const handleImport = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
     setImporting(true);
     setPendingImport(null);
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
-
-      const importedSongs: Song[] = Array.isArray(parsed.songs)
-        ? parsed.songs.map((s: any) => ({
-            id: s.id || uuidv4(),
-            title: s.title || "Untitled",
-            lyrics: s.lyrics || "",
-            createdAt: parseDate(s.createdAt),
-            updatedAt: parseDate(s.lastEditedAt || s.updatedAt),
-            bpm: typeof s.bpm === 'number' ? s.bpm : undefined,
-            metadata: s.metadata && typeof s.metadata === 'object' ? s.metadata : {}
-          }))
-        : [];
-
-      const importedSetlists: Setlist[] = Array.isArray(parsed.setlists)
-        ? parsed.setlists.map((s: any) => ({
-            id: s.id || uuidv4(),
-            name: s.name || "Untitled Setlist",
-            songIds: s.songIds || s.songs || [],
-            createdAt: parseDate(s.createdAt),
-            updatedAt: parseDate(s.updatedAt)
-          }))
-        : [];
-
-      // Preview is deliberately read-only: nothing is written until the user confirms.
-      const summary = await previewBackupImport(importedSongs, importedSetlists);
-      setPendingImport({ songs: importedSongs, setlists: importedSetlists, summary });
-      showNotice(
-        `Backup preview ready: ${summary.added} new, ${summary.matched} matched, and ${summary.updated} updated song(s).`
-      );
-    } catch (err) {
-      console.error(err);
-      showNotice("Failed to read backup. Please ensure the file is valid JSON.", "error");
+      if (!file.name.toLowerCase().endsWith('.json')) throw new Error('Choose a SongBinder JSON backup.');
+      const parsed = JSON.parse(await file.text());
+      const { songs, setlists } = parseBackup(parsed);
+      const summary = await previewBackupImport(songs, setlists);
+      setPendingImport({ songs, setlists, summary });
+      showNotice(`Backup inspected: ${summary.added} new, ${summary.matched} matched, ${summary.updated} updated song(s).`);
+    } catch (error: any) {
+      console.error('[SongBinder backup] Import preview failed:', error);
+      showNotice(error?.message || 'Could not read this backup.', 'error');
     } finally {
       setImporting(false);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 

@@ -11,8 +11,9 @@
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test:sync": "tsx scripts/sync-invariants.test.ts",
-    "test": "npm run test:sync"
+    "test:sync": "tsx scripts/sync-invariants.test.ts && tsx scripts/title-deduplication.test.ts",
+    "test": "npm run test:sync && npm run test:backup",
+    "test:backup": "tsx scripts/backup-invariants.test.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

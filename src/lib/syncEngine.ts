@@ -1,4 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
+import { deduplicateLibraryByTitle } from './titleDeduplication';
 import type { Setlist, Song, SyncStateSnapshot, SyncStatus } from '../types';
 import { db, notifyLocalMutation, onLocalMutation, type SyncOutboxItem, type Tombstone } from './db';
 import {
@@ -58,14 +59,9 @@ function setlistsContentEqual(a: Setlist, b: { name: string; songIds: string[] }
   return true;
 }
 
-function appendSetlistCopyLabel(base: string, fallback: string, label: 'Conflict Copy' | 'Restored Copy'): string {
-  const clean = (base || '').trim() || fallback;
-  if (label === 'Conflict Copy') {
-    const suffix = ' (Conflict Copy)';
-    return clean.endsWith(suffix) ? clean : `${clean}${suffix}`;
-  }
-  // Restored copies retain their content and separate IDs without a noisy title suffix.
-  return clean.replace(/\s+\(Restored Copy\)$/, '');
+function appendSetlistCopyLabel(base: string, fallback: string, _label: 'Conflict Copy' | 'Restored Copy'): string {
+  // Legacy call sites remain during migration, but synthetic copy labels are gone.
+  return (base || '').replace(/\\s+\\((?:Conflict|Restored) Copy\\)$/i, '').trim() || fallback;
 }
 
 class SyncEngine {
@@ -226,147 +222,178 @@ class SyncEngine {
    * can put the device back exactly as it was before the attempt.
    */
   async restoreFromCloud(expectedUserId: string): Promise<SyncStateSnapshot> {
-    const cleanExpectedUserId = String(expectedUserId || '').trim();
-    if (!cleanExpectedUserId) {
-      throw new Error('A signed-in account is required to restore from cloud.');
-    }
-    if (!isConfigured()) {
-      throw new Error('Supabase is not configured on this device.');
-    }
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      throw new Error('You are offline. Connect to the internet before restoring from cloud.');
-    }
+    const userId = String(expectedUserId || '').trim();
+    if (!userId) throw new Error('A signed-in account is required to restore from cloud.');
+    if (!isConfigured()) throw new Error('Supabase is not configured on this device.');
+    if (typeof navigator !== 'undefined' && !navigator.onLine) throw new Error('You are offline. Connect before restoring.');
 
-    // Stop timers/realtime nudges before waiting for any active sync to finish.
     this.stopLifecycle();
-    if (this.inFlightPromise) {
-      await this.inFlightPromise;
-    }
+    if (this.inFlightPromise) await this.inFlightPromise;
 
-    let restoreSucceeded = false;
-    let originalState: {
-      songs: Song[];
-      setlists: Setlist[];
-      tombstones: Tombstone[];
-      syncOutbox: SyncOutboxItem[];
-      syncMeta: any[];
-    } | null = null;
-
+    let previous: { songs: Song[]; setlists: Setlist[]; tombstones: Tombstone[]; syncOutbox: SyncOutboxItem[]; syncMeta: any[] } | null = null;
     try {
       let session = await getSession();
-      if (!session?.user?.id) {
-        throw new Error('Your Supabase session has expired. Sign in again before restoring.');
-      }
+      if (!session?.user?.id) throw new Error('Your session expired. Sign in again before restoring.');
       const expiresAtMs = (session.expires_at || 0) * 1000;
-      if (expiresAtMs > 0 && expiresAtMs - Date.now() < 60_000) {
-        session = await refreshAuthSession();
-      }
-      if (!session?.user?.id || String(session.user.id).trim() !== cleanExpectedUserId) {
-        throw new Error('The signed-in account changed. Please reload the app and try again.');
-      }
+      if (expiresAtMs > 0 && expiresAtMs - Date.now() < 60_000) session = await refreshAuthSession();
+      if (!session?.user?.id || String(session.user.id).trim() !== userId) throw new Error('The signed-in account changed. Reload and try again.');
 
-      // Preflight both complete snapshots before touching the local database.
-      const [cloudSongs, cloudSetlists] = await Promise.all([
-        fetchSongsForUser(cleanExpectedUserId),
-        fetchSetlistsForUser(cleanExpectedUserId),
+      // Read-only preflight: both complete snapshots and every referenced song must resolve before local data changes.
+      const [songsRes, setlistsRes] = await Promise.all([
+        fetchSongsForUser(userId),
+        fetchSetlistsForUser(userId)
       ]);
-      if (!cloudSongs.isComplete || !cloudSetlists.isComplete || !cloudSetlists.relationshipsComplete) {
-        throw new Error('Supabase did not provide a complete library snapshot. Your local data has not been changed.');
+      if (!songsRes.isComplete || !setlistsRes.isComplete || !setlistsRes.relationshipsComplete) {
+        throw new Error('Supabase did not return a complete library snapshot. Local data was not changed.');
       }
 
-      originalState = {
+      const fetchedSongIds = new Set(songsRes.rows.map((row: any) => String(row?.id || '').trim()).filter(Boolean));
+      const missingSongIds = new Set<string>();
+      for (const remoteSetlist of setlistsRes.rows) {
+        if (remoteSetlist?.deleted_at || remoteSetlist?.relationshipsLoaded !== true) continue;
+        const refs = Array.isArray(remoteSetlist.songs) ? remoteSetlist.songs : [];
+        for (const ref of refs) {
+          const id = String(ref || '').trim();
+          if (id && !fetchedSongIds.has(id)) missingSongIds.add(id);
+        }
+      }
+      if (missingSongIds.size) {
+        const additionalRows = await fetchSongsByIdsForUser(
+          userId,
+          Array.from(missingSongIds),
+          songsRes.hasExtendedColumns,
+          songsRes.hasServerVersion
+        );
+        for (const row of additionalRows) {
+          const id = String(row?.id || '').trim();
+          if (id && !fetchedSongIds.has(id)) {
+            fetchedSongIds.add(id);
+            songsRes.rows.push(row);
+          }
+        }
+      }
+
+      const activeSongs = new Map<string, Song>();
+      let checkpoint = 0;
+      for (const row of songsRes.rows) {
+        const legacyId = String(row?.legacy_id || '').trim();
+        if (!legacyId || row?.deleted_at) continue;
+        const remoteId = String(row.id || '').trim();
+        if (!remoteId) continue;
+        const version = Number(row.server_version || 0);
+        if (version > checkpoint) checkpoint = version;
+        const localSong: Song = {
+          id: legacyId,
+          title: String(row.title || 'Untitled Song'),
+          lyrics: typeof row.lyrics === 'string' ? row.lyrics : '',
+          createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
+          updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now(),
+          bpm: songsRes.hasExtendedColumns && typeof row.bpm === 'number' ? row.bpm : undefined,
+          metadata: songsRes.hasExtendedColumns && row.metadata && typeof row.metadata === 'object' ? row.metadata : {},
+          remoteId,
+          baseVersion: version > 0 ? version : undefined,
+          serverUpdatedAt: row.updated_at || undefined,
+          dirty: 0
+        };
+        activeSongs.set(legacyId, localSong);
+      }
+
+      const activeSetlists: Setlist[] = [];
+      for (const row of setlistsRes.rows) {
+        const legacyId = String(row?.legacy_id || '').trim();
+        if (!legacyId || row?.deleted_at) continue;
+        const remoteId = String(row.id || '').trim();
+        if (!remoteId) continue;
+        const version = Number(row.server_version || 0);
+        if (version > checkpoint) checkpoint = version;
+        const remoteSongRefs = Array.isArray(row.songs) ? row.songs : [];
+        const mappedSongIds = remoteSongRefs
+          .map((remoteSongId: any) => {
+            const cleanRemoteId = String(remoteSongId || '').trim();
+            const remoteSong = songsRes.rows.find((candidate: any) => String(candidate?.id || '').trim() === cleanRemoteId);
+            return String(remoteSong?.legacy_id || '').trim();
+          })
+          .filter((id: string) => id && activeSongs.has(id));
+        activeSetlists.push({
+          id: legacyId,
+          name: String(row.name || 'Untitled Setlist'),
+          songIds: Array.from(new Set(mappedSongIds)),
+          createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
+          updatedAt: row.updated_at ? new Date(row.updated_at).getTime() : Date.now(),
+          remoteId,
+          baseVersion: version > 0 ? version : undefined,
+          serverUpdatedAt: row.updated_at || undefined,
+          dirty: 0
+        });
+      }
+
+      // Keep rollback material and commit the replacement atomically.
+      previous = {
         songs: await db.songs.toArray(),
         setlists: await db.setlists.toArray(),
         tombstones: await db.tombstones.toArray(),
         syncOutbox: await db.syncOutbox.toArray(),
-        syncMeta: await db.syncMeta.toArray(),
+        syncMeta: await db.syncMeta.toArray()
       };
+      const now = Date.now();
+      await db.transaction('rw', [db.songs, db.setlists, db.tombstones, db.syncOutbox, db.syncMeta], async () => {
+        await db.songs.clear();
+        await db.setlists.clear();
+        await db.tombstones.clear();
+        await db.syncOutbox.clear();
+        await db.syncMeta.clear();
+        const songRows = Array.from(activeSongs.values());
+        if (songRows.length) await db.songs.bulkPut(songRows);
+        if (activeSetlists.length) await db.setlists.bulkPut(activeSetlists);
+        await db.syncMeta.put({
+          id: 'state',
+          activeUserId: userId,
+          lastSyncVersion: checkpoint,
+          lastSyncedAt: now,
+          lastReconciledAt: now
+        });
+      });
 
-      // Clear every local sync queue/checkpoint as well as the library. No cloud
-      // delete calls are made here; the next operation is a pull-only reconciliation.
-      await db.transaction(
-        'rw',
-        [db.songs, db.setlists, db.tombstones, db.syncOutbox, db.syncMeta],
-        async () => {
-          await db.songs.clear();
-          await db.setlists.clear();
-          await db.tombstones.clear();
-          await db.syncOutbox.clear();
-          await db.syncMeta.put({
-            id: 'state',
-            activeUserId: cleanExpectedUserId,
-            lastSyncVersion: 0,
-            lastSyncedAt: null,
-            lastReconciledAt: null,
-          });
-        }
-      );
-
+      await this.refreshPendingCount();
       this.emit({
-        status: 'syncing',
+        status: 'synced',
         isSyncing: false,
         pendingCount: 0,
-        lastSyncedAt: null,
-        lastSyncVersion: 0,
+        lastSyncedAt: now,
+        lastSyncVersion: checkpoint,
         lastConflictCount: 0,
         schemaWarning: null,
         lastError: null,
-        accountMismatch: null,
+        accountMismatch: null
       });
-
-      const result = await this.syncNow('restore_from_cloud');
-      if (result.status !== 'synced' || result.pendingCount !== 0) {
-        throw new Error(
-          result.lastError ||
-          (result.pendingCount > 0
-            ? 'The cloud library downloaded, but some local sync work remains. The previous local data has been restored.'
-            : 'The cloud restore did not complete successfully. The previous local data has been restored.')
-        );
-      }
-
-      restoreSucceeded = true;
-      return result;
-    } catch (err: any) {
-      if (originalState) {
+      notifyLocalMutation();
+      return this.snapshot;
+    } catch (error: any) {
+      if (previous) {
         try {
-          await db.transaction(
-            'rw',
-            [db.songs, db.setlists, db.tombstones, db.syncOutbox, db.syncMeta],
-            async () => {
-              await db.songs.clear();
-              await db.setlists.clear();
-              await db.tombstones.clear();
-              await db.syncOutbox.clear();
-              await db.syncMeta.clear();
-              if (originalState!.songs.length) await db.songs.bulkPut(originalState!.songs);
-              if (originalState!.setlists.length) await db.setlists.bulkPut(originalState!.setlists);
-              if (originalState!.tombstones.length) await db.tombstones.bulkPut(originalState!.tombstones);
-              if (originalState!.syncOutbox.length) await db.syncOutbox.bulkPut(originalState!.syncOutbox);
-              if (originalState!.syncMeta.length) await db.syncMeta.bulkPut(originalState!.syncMeta);
-            }
-          );
-        } catch (rollbackError) {
-          console.error('[SyncEngine] Failed to roll back local data after cloud restore:', rollbackError);
-          this.emit({
-            status: 'error',
-            isSyncing: false,
-            lastError: 'Restore failed and the previous local data could not be fully restored. Do not make further changes on this device; contact support.',
+          await db.transaction('rw', [db.songs, db.setlists, db.tombstones, db.syncOutbox, db.syncMeta], async () => {
+            await db.songs.clear();
+            await db.setlists.clear();
+            await db.tombstones.clear();
+            await db.syncOutbox.clear();
+            await db.syncMeta.clear();
+            if (previous!.songs.length) await db.songs.bulkPut(previous!.songs);
+            if (previous!.setlists.length) await db.setlists.bulkPut(previous!.setlists);
+            if (previous!.tombstones.length) await db.tombstones.bulkPut(previous!.tombstones);
+            if (previous!.syncOutbox.length) await db.syncOutbox.bulkPut(previous!.syncOutbox);
+            if (previous!.syncMeta.length) await db.syncMeta.bulkPut(previous!.syncMeta);
           });
-          throw rollbackError;
+        } catch (rollbackError) {
+          console.error('[SyncEngine] Restore rollback failed:', rollbackError);
+          throw new Error('Cloud restore failed and local rollback also failed. Preserve this browser profile and stop editing on this device.');
         }
       }
-      const message = err?.message || 'Cloud restore failed.';
-      this.emit({ status: 'error', isSyncing: false, lastError: message });
-      throw new Error(message);
+      this.emit({ status: 'error', isSyncing: false, lastError: error?.message || 'Cloud restore failed.' });
+      throw new Error(error?.message || 'Cloud restore failed.');
     } finally {
-      // Restart normal sync only after the restore/rollback is complete.
-      this.startLifecycle(cleanExpectedUserId);
-      if (restoreSucceeded) {
-        this.emit({ status: 'synced', isSyncing: false, pendingCount: 0, lastError: null });
-      }
+      this.startLifecycle(userId);
     }
   }
-
   async resolveAccountMismatchReplace(newUserId: string): Promise<SyncStateSnapshot> {
     await db.transaction('rw', [db.songs, db.setlists, db.tombstones, db.syncOutbox, db.syncMeta], async () => {
       await db.songs.clear();
@@ -1042,7 +1069,7 @@ class SyncEngine {
                 id: legacyId,
                 title: normalizedTitle,
                 lyrics: normalizedLyrics,
-                createdAt: local.createdAt || (remoteSong.created_at ? new Date(remoteSong.created_at).getTime() : now),
+                createdAt: remoteSong.created_at ? new Date(remoteSong.created_at).getTime() : (local.createdAt || now),
                 updatedAt: remoteUpdatedAt || now,
                 bpm: songsRes.hasExtendedColumns ? remoteBpm : local.bpm,
                 metadata: songsRes.hasExtendedColumns ? remoteMeta : local.metadata || {},
@@ -1424,8 +1451,7 @@ class SyncEngine {
                 name: normalizedName,
                 songIds: effectiveRemoteSongIds,
                 createdAt:
-                  local.createdAt ||
-                  (remoteSetlist.created_at ? new Date(remoteSetlist.created_at).getTime() : now),
+                  remoteSetlist.created_at ? new Date(remoteSetlist.created_at).getTime() : (local.createdAt || now),
                 updatedAt: remoteUpdatedAt || now,
                 remoteId,
                 baseVersion: remoteVersion || undefined,
@@ -1488,7 +1514,7 @@ class SyncEngine {
           }
         );
 
-        // 4. Phase B — Flush Outbox (Batched & Checkpointed)
+        // 3.5 — Apply the single-title rule before pushing any queued operations.\n        // Cloud-backed losers become version-guarded tombstones; setlist references\n        // are remapped to the surviving song before setlists are uploaded.\n        const dedupeResult = await deduplicateLibraryByTitle(db);\n        if (dedupeResult.unresolvedGroups > 0) {\n          schemaWarning = schemaWarning\n            ? `${schemaWarning} ${dedupeResult.unresolvedGroups} duplicate-title group(s) could not be safely removed because a cloud version baseline is missing.`\n            : `${dedupeResult.unresolvedGroups} duplicate-title group(s) could not be safely removed because a cloud version baseline is missing.`;\n        }\n\n        // 4. Phase B — Flush Outbox (Batched & Checkpointed)
         const pendingItems = await db.syncOutbox.orderBy('queuedAt').toArray();
         const songDeletes = pendingItems.filter((o) => o.entityType === 'song' && o.op === 'delete');
         const songUpserts = pendingItems.filter((o) => o.entityType === 'song' && o.op === 'upsert');
@@ -2447,6 +2473,18 @@ class SyncEngine {
               }
             }
           }
+        }
+
+        // Re-run after Phase B because a guarded delete can surface a newer cloud
+        // record and legacy conflict handlers may have rehydrated a copy.
+        const finalDedupe = await deduplicateLibraryByTitle(db);
+        if (finalDedupe.removedSongs || finalDedupe.removedSetlists) {
+          notifyLocalMutation();
+        }
+        if (finalDedupe.unresolvedGroups > 0) {
+          schemaWarning = schemaWarning
+            ? `${schemaWarning} ${finalDedupe.unresolvedGroups} duplicate-title group(s) still need a valid cloud version baseline.`
+            : `${finalDedupe.unresolvedGroups} duplicate-title group(s) still need a valid cloud version baseline.`;
         }
 
         // 5. Finalize sync snapshot

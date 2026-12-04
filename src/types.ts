@@ -13,7 +13,7 @@ export type SongMetadata = {
   productionNotes?: string; // Kept for backwards compatibility
   layoutMode?: 'standard' | 'split';
   fontFamily?: 'sans' | 'serif' | 'mono';
-  /** Internal marker for a preserved conflict/restoration version; never part of the song title. */
+  /** Internal conflict state retained for sync safety; never rendered in the library UI. */
   syncConflictStatus?: 'conflict' | 'restored';
 };
 
@@ -30,7 +30,7 @@ export type Song = {
   baseVersion?: number;
   serverUpdatedAt?: string;
   dirty?: 0 | 1;
-  /** Stable identity for a conflict/restoration copy; survives outbox cleanup. */
+  /** Internal stable conflict identifier; never rendered as a badge or title suffix. */
   syncConflictKey?: string;
 };
 

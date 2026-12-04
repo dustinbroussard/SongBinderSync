@@ -835,8 +835,8 @@ export async function bulkImportBackupLocal(songs: Song[], setlists: Setlist[]):
             ...song,
             metadata: {
               ...importedMetadata,
-              ...(importedMetadata.syncConflictStatus === undefined && existingConflictStatus
-                ? { syncConflictStatus: existingConflictStatus }
+              ...(importedMetadata.syncConflictStatus === undefined && existingBySameId.metadata?.syncConflictStatus
+                ? { syncConflictStatus: existingBySameId.metadata.syncConflictStatus }
                 : {})
             },
             syncConflictKey: existingBySameId.syncConflictKey,
