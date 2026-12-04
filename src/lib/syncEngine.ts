@@ -1,4 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
+import { deduplicateLibraryByTitle } from './titleDeduplication';
 import type { Setlist, Song, SyncStateSnapshot, SyncStatus } from '../types';
 import { db, notifyLocalMutation, onLocalMutation, type SyncOutboxItem, type Tombstone } from './db';
 import {
@@ -1519,7 +1520,7 @@ class SyncEngine {
           }
         );
 
-        // 4. Phase B — Flush Outbox (Batched & Checkpointed)
+        // 3.5 — Apply the single-title rule before pushing any queued operations.\n        // Cloud-backed losers become version-guarded tombstones; setlist references\n        // are remapped to the surviving song before setlists are uploaded.\n        const dedupeResult = await deduplicateLibraryByTitle(db);\n        if (dedupeResult.unresolvedGroups > 0) {\n          schemaWarning = schemaWarning\n            ? `${schemaWarning} ${dedupeResult.unresolvedGroups} duplicate-title group(s) could not be safely removed because a cloud version baseline is missing.`\n            : `${dedupeResult.unresolvedGroups} duplicate-title group(s) could not be safely removed because a cloud version baseline is missing.`;\n        }\n\n        // 4. Phase B — Flush Outbox (Batched & Checkpointed)
         const pendingItems = await db.syncOutbox.orderBy('queuedAt').toArray();
         const songDeletes = pendingItems.filter((o) => o.entityType === 'song' && o.op === 'delete');
         const songUpserts = pendingItems.filter((o) => o.entityType === 'song' && o.op === 'upsert');
