@@ -47,6 +47,7 @@ const fakeDb: any = {
   setlists: makeTable([
     { id: 'gig-a', name: 'Friday Gig', songIds: ['old-song'], createdAt: 100, updatedAt: 100 },
     { id: 'gig-b', name: 'friday gig', songIds: ['new-song'], createdAt: 200, updatedAt: 200 },
+    { id: 'gig-c', name: 'Sunday Matinee', songIds: ['old-song'], createdAt: 300, updatedAt: 300 },
   ]),
   tombstones: makeTable([]),
   syncOutbox: makeTable([]),
@@ -57,9 +58,9 @@ assert.equal(deduped.removedSongs, 1);
 assert.equal(deduped.removedSetlists, 1);
 assert.equal(fakeDb.songs.values().length, 1);
 assert.equal(fakeDb.songs.values()[0].id, 'new-song');
-assert.equal(fakeDb.setlists.values().length, 1);
-assert.equal(fakeDb.setlists.values()[0].id, 'gig-b');
-assert.deepEqual(fakeDb.setlists.values()[0].songIds, ['new-song']);
+assert.equal(fakeDb.setlists.values().length, 2);
+assert.equal(fakeDb.setlists.values().find((item: any) => item.id === 'gig-b').id, 'gig-b');
+assert.deepEqual(fakeDb.setlists.values().find((item: any) => item.id === 'gig-c').songIds, ['new-song']);
 assert.equal(fakeDb.tombstones.values()[0].id, 'old-song');
 assert.equal(fakeDb.tombstones.values()[0].baselineStatus, 'ready');
 assert.equal(fakeDb.tombstones.values()[1].id, 'gig-a');
