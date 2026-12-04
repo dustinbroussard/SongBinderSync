@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { normalizeRecordTitle, planTitleDeduplication } from '../src/lib/titleDeduplication';
+import { deduplicateLibraryByTitle, normalizeRecordTitle, planTitleDeduplication } from '../src/lib/titleDeduplication';
 
 const songs = [
   { id: 'older', title: '  The Rest Is Still You ', createdAt: 100, remoteId: 'r1', baseVersion: 2 },
@@ -24,5 +24,45 @@ const unsafe = planTitleDeduplication([
 ], (record) => record.title);
 assert.equal(unsafe.losers.length, 0, 'do not delete cloud records without a version baseline');
 assert.equal(unsafe.unresolvedGroups.length, 1);
+
+function makeTable<T extends { id?: string; key?: string }>(seed: T[] = []) {
+  const rows = new Map<string, T>();
+  const keyOf = (row: T) => String(row.id ?? row.key);
+  for (const row of seed) rows.set(keyOf(row), row);
+  return {
+    async toArray() { return Array.from(rows.values()); },
+    async bulkDelete(ids: string[]) { ids.forEach((id) => rows.delete(id)); },
+    async bulkPut(items: T[]) { items.forEach((item) => rows.set(keyOf(item), item)); },
+    async put(item: T) { rows.set(keyOf(item), item); },
+    async get(id: string) { return rows.get(id); },
+    values() { return Array.from(rows.values()); },
+  };
+}
+
+const fakeDb: any = {
+  songs: makeTable([
+    { id: 'old-song', title: 'Same Song', lyrics: 'old', createdAt: 100, updatedAt: 100, metadata: {}, remoteId: 'remote-old', baseVersion: 4 },
+    { id: 'new-song', title: ' same   song ', lyrics: 'new', createdAt: 200, updatedAt: 200, metadata: {} },
+  ]),
+  setlists: makeTable([
+    { id: 'gig-a', name: 'Friday Gig', songIds: ['old-song'], createdAt: 100, updatedAt: 100 },
+    { id: 'gig-b', name: 'friday gig', songIds: ['new-song'], createdAt: 200, updatedAt: 200 },
+  ]),
+  tombstones: makeTable([]),
+  syncOutbox: makeTable([]),
+  async transaction(_mode: string, _tables: unknown[], work: () => Promise<unknown>) { return work(); },
+};
+const deduped = await deduplicateLibraryByTitle(fakeDb);
+assert.equal(deduped.removedSongs, 1);
+assert.equal(deduped.removedSetlists, 1);
+assert.equal(fakeDb.songs.values().length, 1);
+assert.equal(fakeDb.songs.values()[0].id, 'new-song');
+assert.equal(fakeDb.setlists.values().length, 1);
+assert.equal(fakeDb.setlists.values()[0].id, 'gig-b');
+assert.deepEqual(fakeDb.setlists.values()[0].songIds, ['new-song']);
+assert.equal(fakeDb.tombstones.values()[0].id, 'old-song');
+assert.equal(fakeDb.tombstones.values()[0].baselineStatus, 'ready');
+assert.equal(fakeDb.tombstones.values()[1].id, 'gig-a');
+assert.ok(fakeDb.syncOutbox.values().some((item: any) => item.key === 'song:old-song' && item.op === 'delete'));
 
 process.stdout.write('Title deduplication invariants passed.\\n');
