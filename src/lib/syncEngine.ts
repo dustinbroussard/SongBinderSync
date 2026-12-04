@@ -59,14 +59,9 @@ function setlistsContentEqual(a: Setlist, b: { name: string; songIds: string[] }
   return true;
 }
 
-function appendSetlistCopyLabel(base: string, fallback: string, label: 'Conflict Copy' | 'Restored Copy'): string {
-  const clean = (base || '').trim() || fallback;
-  if (label === 'Conflict Copy') {
-    const suffix = ' (Conflict Copy)';
-    return clean.endsWith(suffix) ? clean : `${clean}${suffix}`;
-  }
-  // Restored copies retain their content and separate IDs without a noisy title suffix.
-  return clean.replace(/\s+\(Restored Copy\)$/, '');
+function appendSetlistCopyLabel(base: string, fallback: string, _label: 'Conflict Copy' | 'Restored Copy'): string {
+  // Legacy call sites remain during migration, but synthetic copy labels are gone.
+  return (base || '').replace(/\\s+\\((?:Conflict|Restored) Copy\\)$/i, '').trim() || fallback;
 }
 
 class SyncEngine {
