@@ -45,7 +45,7 @@ const fakeDb: any = {
     { id: 'new-song', title: ' same   song ', lyrics: 'new', createdAt: 200, updatedAt: 200, metadata: {} },
   ]),
   setlists: makeTable([
-    { id: 'gig-a', name: 'Friday Gig', songIds: ['old-song'], createdAt: 100, updatedAt: 100 },
+    { id: 'gig-a', name: 'Friday Gig', songIds: ['old-song'], createdAt: 100, updatedAt: 100, remoteId: 'remote-gig-a', baseVersion: 2 },
     { id: 'gig-b', name: 'friday gig', songIds: ['new-song'], createdAt: 200, updatedAt: 200 },
     { id: 'gig-c', name: 'Sunday Matinee', songIds: ['old-song'], createdAt: 300, updatedAt: 300 },
   ]),
