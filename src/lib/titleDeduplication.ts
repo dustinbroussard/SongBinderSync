@@ -19,7 +19,7 @@ export function normalizeRecordTitle(value: unknown): string {
     .replace(/\s+\((?:Conflict|Restored) Copy\)$/i, '')
     .trim()
     .replace(/\s+/g, ' ')
-    .toLocaleLowerCase();
+    .toLowerCase();
 }
 
 function creationTime(value: unknown): number {
@@ -82,7 +82,6 @@ export async function deduplicateLibraryByTitle(db: any): Promise<TitleDedupeRes
       const songPlan = planTitleDeduplication<Song>(songs, (song) => song.title);
       const setlistPlan = planTitleDeduplication<Setlist>(setlists, (setlist) => setlist.name);
       const now = Date.now();
-      const losingSongIds = new Set(songPlan.losers.map((song) => song.id));
       const songWinnerByLoserId = new Map<string, string>();
       const songWinnerByTitle = new Map<string, string>();
 

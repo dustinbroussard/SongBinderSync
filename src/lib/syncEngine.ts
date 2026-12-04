@@ -1074,7 +1074,7 @@ class SyncEngine {
                 id: legacyId,
                 title: normalizedTitle,
                 lyrics: normalizedLyrics,
-                createdAt: local.createdAt || (remoteSong.created_at ? new Date(remoteSong.created_at).getTime() : now),
+                createdAt: remoteSong.created_at ? new Date(remoteSong.created_at).getTime() : (local.createdAt || now),
                 updatedAt: remoteUpdatedAt || now,
                 bpm: songsRes.hasExtendedColumns ? remoteBpm : local.bpm,
                 metadata: songsRes.hasExtendedColumns ? remoteMeta : local.metadata || {},
@@ -1456,8 +1456,7 @@ class SyncEngine {
                 name: normalizedName,
                 songIds: effectiveRemoteSongIds,
                 createdAt:
-                  local.createdAt ||
-                  (remoteSetlist.created_at ? new Date(remoteSetlist.created_at).getTime() : now),
+                  remoteSetlist.created_at ? new Date(remoteSetlist.created_at).getTime() : (local.createdAt || now),
                 updatedAt: remoteUpdatedAt || now,
                 remoteId,
                 baseVersion: remoteVersion || undefined,
@@ -2479,6 +2478,18 @@ class SyncEngine {
               }
             }
           }
+        }
+
+        // Re-run after Phase B because a guarded delete can surface a newer cloud
+        // record and legacy conflict handlers may have rehydrated a copy.
+        const finalDedupe = await deduplicateLibraryByTitle(db);
+        if (finalDedupe.removedSongs || finalDedupe.removedSetlists) {
+          notifyLocalMutation();
+        }
+        if (finalDedupe.unresolvedGroups > 0) {
+          schemaWarning = schemaWarning
+            ? `${schemaWarning} ${finalDedupe.unresolvedGroups} duplicate-title group(s) still need a valid cloud version baseline.`
+            : `${finalDedupe.unresolvedGroups} duplicate-title group(s) still need a valid cloud version baseline.`;
         }
 
         // 5. Finalize sync snapshot
