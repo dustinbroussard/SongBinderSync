@@ -13,8 +13,6 @@ export type SongMetadata = {
   productionNotes?: string; // Kept for backwards compatibility
   layoutMode?: 'standard' | 'split';
   fontFamily?: 'sans' | 'serif' | 'mono';
-  /** Internal marker for a preserved conflict/restoration version; never part of the song title. */
-  syncConflictStatus?: 'conflict' | 'restored';
 };
 
 export type Song = {
@@ -30,8 +28,6 @@ export type Song = {
   baseVersion?: number;
   serverUpdatedAt?: string;
   dirty?: 0 | 1;
-  /** Stable identity for a conflict/restoration copy; survives outbox cleanup. */
-  syncConflictKey?: string;
 };
 
 export type Setlist = {
