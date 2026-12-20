@@ -1,4 +1,4 @@
-import { X, Download, Upload, Check, Monitor, Moon, Sun, Palette, Trash2, AlertTriangle, Cloud, RefreshCw, CloudDownload } from "lucide-react";
+import { X, Download, Upload, Check, Monitor, Moon, Sun, Contrast, Palette, Trash2, AlertTriangle, Cloud, RefreshCw, CloudDownload } from "lucide-react";
 import { useRef, useState, type ChangeEvent } from "react";
 import { db, clearAllSongsLocal, clearAllSetlistsLocal, bulkImportBackupLocal, previewBackupImport, type BackupImportSummary } from "../lib/db";
 import { v4 as uuidv4 } from "uuid";
@@ -360,27 +360,38 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
             <div className="space-y-4">
               <div>
                 <label className="text-xs text-gray-400 block mb-2 font-medium uppercase tracking-wider">Theme</label>
-                <div className="flex gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <button
                     onClick={() => setTheme('dark')}
-                    className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg border transition-all-custom ${theme === 'dark' ? 'bg-primary-accent text-black border-primary-accent shadow-md' : 'border-border text-gray-400 hover:text-white hover:border-gray-500 bg-bg-secondary'}`}
+                    aria-pressed={theme === 'dark'}
+                    className={`flex items-center justify-center gap-2 py-2 rounded-lg border transition-all-custom ${theme === 'dark' ? 'bg-primary-accent text-black border-primary-accent shadow-md' : 'border-border text-gray-400 hover:text-white hover:border-gray-500 bg-bg-secondary'}`}
                   >
                     <Moon className="w-4 h-4" />
                     Dark
                   </button>
                   <button
                     onClick={() => setTheme('light')}
-                    className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg border transition-all-custom ${theme === 'light' ? 'bg-primary-accent text-black border-primary-accent shadow-md' : 'border-border text-gray-400 hover:text-white hover:border-gray-500 bg-bg-secondary'}`}
+                    aria-pressed={theme === 'light'}
+                    className={`flex items-center justify-center gap-2 py-2 rounded-lg border transition-all-custom ${theme === 'light' ? 'bg-primary-accent text-black border-primary-accent shadow-md' : 'border-border text-gray-400 hover:text-white hover:border-gray-500 bg-bg-secondary'}`}
                   >
                     <Sun className="w-4 h-4" />
                     Light
                   </button>
                   <button
                     onClick={() => setTheme('system')}
-                    className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg border transition-all-custom ${theme === 'system' ? 'bg-primary-accent text-black border-primary-accent shadow-md' : 'border-border text-gray-400 hover:text-white hover:border-gray-500 bg-bg-secondary'}`}
+                    aria-pressed={theme === 'system'}
+                    className={`flex items-center justify-center gap-2 py-2 rounded-lg border transition-all-custom ${theme === 'system' ? 'bg-primary-accent text-black border-primary-accent shadow-md' : 'border-border text-gray-400 hover:text-white hover:border-gray-500 bg-bg-secondary'}`}
                   >
                     <Monitor className="w-4 h-4" />
                     System
+                  </button>
+                  <button
+                    onClick={() => setTheme('amoled')}
+                    aria-pressed={theme === 'amoled'}
+                    className={`flex items-center justify-center gap-2 py-2 rounded-lg border transition-all-custom ${theme === 'amoled' ? 'bg-primary-accent text-black border-primary-accent shadow-md' : 'border-border text-gray-400 hover:text-white hover:border-gray-500 bg-bg-secondary'}`}
+                  >
+                    <Contrast className="w-4 h-4" />
+                    AMOLED
                   </button>
                 </div>
               </div>
