@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
-type Theme = "dark" | "light" | "system";
+type Theme = "dark" | "light" | "system" | "amoled";
 type Accent = "green" | "blue" | "red" | "purple" | "orange" | "gold" | "old-gold";
 
 type ThemeProviderProps = {
@@ -37,7 +37,7 @@ export function ThemeProvider({
   useEffect(() => {
     const root = window.document.documentElement;
 
-    root.classList.remove("light", "dark", "light-mode", "dark-mode");
+    root.classList.remove("light", "dark", "light-mode", "dark-mode", "amoled-mode");
     root.classList.remove("accent-green", "accent-blue", "accent-red", "accent-purple", "accent-orange", "accent-gold", "accent-old-gold");
 
     if (theme === "system") {
