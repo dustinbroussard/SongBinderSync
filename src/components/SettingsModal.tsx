@@ -333,7 +333,7 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
   return (
     <div className="fixed inset-0 bg-black bg-opacity-80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
       <div className="bg-bg-secondary border border-border p-6 rounded-xl w-full max-w-md shadow-2xl relative max-h-[90vh] overflow-y-auto no-scrollbar">
-        <div className="flex justify-between items-center mb-6 sticky top-0 bg-bg-secondary z-10 pb-2 border-b border-white/5">
+        <div className="flex justify-between items-center mb-6 pb-2 border-b border-white/5">
           <h2 className="text-xl font-bold font-mono-tech">Settings</h2>
           <button
             onClick={onClose}
@@ -364,7 +364,7 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
                   <button
                     onClick={() => setTheme('dark')}
                     aria-pressed={theme === 'dark'}
-                    className={`flex items-center justify-center gap-2 py-2 rounded-lg border transition-all-custom ${theme === 'dark' ? 'bg-primary-accent text-black border-primary-accent shadow-md' : 'border-border text-gray-400 hover:text-white hover:border-gray-500 bg-bg-secondary'}`}
+                    className={`flex items-center justify-center gap-1.5 px-2 py-2 text-xs sm:text-sm leading-tight whitespace-nowrap rounded-lg border transition-all-custom ${theme === 'dark' ? 'bg-primary-accent text-black border-primary-accent shadow-md' : 'border-border text-gray-400 hover:text-white hover:border-gray-500 bg-bg-secondary'}`}
                   >
                     <Moon className="w-4 h-4" />
                     Dark
@@ -372,7 +372,7 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
                   <button
                     onClick={() => setTheme('light')}
                     aria-pressed={theme === 'light'}
-                    className={`flex items-center justify-center gap-2 py-2 rounded-lg border transition-all-custom ${theme === 'light' ? 'bg-primary-accent text-black border-primary-accent shadow-md' : 'border-border text-gray-400 hover:text-white hover:border-gray-500 bg-bg-secondary'}`}
+                    className={`flex items-center justify-center gap-1.5 px-2 py-2 text-xs sm:text-sm leading-tight whitespace-nowrap rounded-lg border transition-all-custom ${theme === 'light' ? 'bg-primary-accent text-black border-primary-accent shadow-md' : 'border-border text-gray-400 hover:text-white hover:border-gray-500 bg-bg-secondary'}`}
                   >
                     <Sun className="w-4 h-4" />
                     Light
@@ -380,7 +380,7 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
                   <button
                     onClick={() => setTheme('system')}
                     aria-pressed={theme === 'system'}
-                    className={`flex items-center justify-center gap-2 py-2 rounded-lg border transition-all-custom ${theme === 'system' ? 'bg-primary-accent text-black border-primary-accent shadow-md' : 'border-border text-gray-400 hover:text-white hover:border-gray-500 bg-bg-secondary'}`}
+                    className={`flex items-center justify-center gap-1.5 px-2 py-2 text-xs sm:text-sm leading-tight whitespace-nowrap rounded-lg border transition-all-custom ${theme === 'system' ? 'bg-primary-accent text-black border-primary-accent shadow-md' : 'border-border text-gray-400 hover:text-white hover:border-gray-500 bg-bg-secondary'}`}
                   >
                     <Monitor className="w-4 h-4" />
                     System
@@ -388,7 +388,7 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
                   <button
                     onClick={() => setTheme('amoled')}
                     aria-pressed={theme === 'amoled'}
-                    className={`flex items-center justify-center gap-2 py-2 rounded-lg border transition-all-custom ${theme === 'amoled' ? 'bg-primary-accent text-black border-primary-accent shadow-md' : 'border-border text-gray-400 hover:text-white hover:border-gray-500 bg-bg-secondary'}`}
+                    className={`flex items-center justify-center gap-1.5 px-2 py-2 text-xs sm:text-sm leading-tight whitespace-nowrap rounded-lg border transition-all-custom ${theme === 'amoled' ? 'bg-primary-accent text-black border-primary-accent shadow-md' : 'border-border text-gray-400 hover:text-white hover:border-gray-500 bg-bg-secondary'}`}
                   >
                     <Contrast className="w-4 h-4" />
                     AMOLED
@@ -554,7 +554,7 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
                 className="w-full flex items-center justify-center gap-2 bg-bg-secondary border border-white border-opacity-10 text-white font-medium px-4 py-2 rounded-lg hover:border-primary-accent transition-all-custom disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <RefreshCw className={`w-4 h-4 text-primary-accent ${syncState.isSyncing ? 'animate-spin' : ''}`} />
-                {syncState.isSyncing ? "Syncing..." : "Sync Now"}
+                {syncState.isSyncing ? "Syncing..." : "Sync Library"}
               </button>
 
               <button
@@ -563,12 +563,12 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
                 className="w-full flex items-center justify-center gap-2 bg-bg-secondary border border-white border-opacity-10 text-gray-300 text-xs font-medium px-4 py-2 rounded-lg hover:border-primary-accent transition-all-custom disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Download className="w-3.5 h-3.5 text-primary-accent" />
-                Full Cloud Re-Sync
+                Rebuild Local Library from Cloud
               </button>
 
               <div className="mt-3 pt-3 border-t border-white/10">
                 <p className="text-xs text-gray-400 mb-2">
-                  If this device gets out of sync, replace its local library with the current copy stored in Supabase.
+                  Replace this device's library with a fresh cloud copy. Unsynced local changes will be discarded.
                 </p>
                 {!showRestoreConfirm ? (
                   <button
@@ -577,7 +577,7 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
                     className="w-full flex items-center justify-center gap-2 bg-bg-secondary border border-primary-accent/40 text-primary-accent font-semibold px-4 py-2 rounded-lg hover:bg-primary-accent/10 transition-all-custom disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <CloudDownload className="w-4 h-4" />
-                    Restore This Device from Cloud
+                    Replace Local Library from Cloud
                   </button>
                 ) : (
                   <div className="flex flex-col gap-3 bg-amber-500/10 p-3 rounded-lg border border-amber-500/30">
